@@ -27,6 +27,7 @@ include = ["src", "tests", "examples", "scripts", "README.md", "LICENSE", "pypro
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 
 [tool.ruff]
 line-length = 100

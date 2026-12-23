@@ -1,7 +1,7 @@
 """Python representations of the bridge v0.1.0 wire contract."""
 
 import re
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Annotated, Literal, Self
 
 from pydantic import (
@@ -45,7 +45,10 @@ def _decimal(value: object) -> Decimal:
     if isinstance(value, Decimal) and value.is_finite():
         return value
     if isinstance(value, str) and re.fullmatch(r"-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?", value):
-        return Decimal(value)
+        try:
+            return Decimal(value)
+        except InvalidOperation:
+            pass
     raise ValueError("Expected a finite Decimal or a decimal string")
 
 
@@ -89,14 +92,18 @@ class QuoteRequest(Model):
 class Instrument(Model):
     exchange: Exchange
     symbol: Symbol
+    market: Market
+
+
+class InstrumentRequest(Instrument):
     market: Market = "spot"
 
 
-class OrderBookRequest(Instrument):
+class OrderBookRequest(InstrumentRequest):
     depth: Depth | None = None
 
 
-class CandlesRequest(Instrument):
+class CandlesRequest(InstrumentRequest):
     interval: Interval = "1m"
     limit: Annotated[int, Field(ge=1, le=500)] | None = None
 
@@ -114,7 +121,7 @@ class SlippageRequest(QuoteRequest):
         return self
 
 
-class OrderRequest(Instrument):
+class OrderRequest(InstrumentRequest):
     side: Side
     price: Amount
     quantity: Amount
@@ -128,7 +135,7 @@ class PlaceRequest(OrderRequest):
     confirm_live: bool = False
 
 
-class CancelRequest(Instrument):
+class CancelRequest(InstrumentRequest):
     order_id: OrderId | None = None
     client_order_id: OrderId | None = None
     confirm_live: bool = False

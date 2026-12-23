@@ -201,22 +201,36 @@ class Transport:
                 await self._session.aclose()
         finally:
             proc = self._process
-            if proc and proc.returncode is None:
-                if proc.stdin:
-                    proc.stdin.close()  # EOF lets the bridge drain pending stdio requests.
-                else:
-                    self._signal(proc, kill=False)
+            if proc is not None:
+                # A child which filled a pipe can block even Process.wait() after
+                # termination. Keep consuming its output until the pipes close.
+                drains = [self._stderr] if self._stderr else []
+                if proc.stderr and not self._stderr:
+                    drains.append(asyncio.create_task(_discard(proc.stderr)))
+                if proc.stdout:
+                    drains.append(asyncio.create_task(_discard(proc.stdout)))
+                try:
+                    await self._stop_process(proc)
+                finally:
+                    await asyncio.gather(*drains)
+                    self._process = None
+                    self._stderr = None
+
+    async def _stop_process(self, proc: asyncio.subprocess.Process) -> None:
+        if proc.returncode is None:
+            if proc.stdin:
+                proc.stdin.close()  # EOF lets the bridge drain pending stdio requests.
+            else:
+                self._signal(proc, kill=False)
+            try:
+                await asyncio.wait_for(proc.wait(), 2)
+            except TimeoutError:
+                self._signal(proc, kill=False)
                 try:
                     await asyncio.wait_for(proc.wait(), 2)
                 except TimeoutError:
-                    self._signal(proc, kill=False)
-                    try:
-                        await asyncio.wait_for(proc.wait(), 2)
-                    except TimeoutError:
-                        self._signal(proc, kill=True)
-                        await proc.wait()
-            if self._stderr:
-                await self._stderr
+                    self._signal(proc, kill=True)
+                    await proc.wait()
 
     @staticmethod
     def _signal(proc: asyncio.subprocess.Process, *, kill: bool) -> None:
